@@ -18,6 +18,16 @@ let out = Buffer.allocUnsafe(n > 1024 ? n : 1024);
 let o = 0;
 const stripped = new Uint8Array(34);
 
+// Byte classification in one lookup: NORM[c] is the upper-cased byte when c
+// is ASCII alphanumeric, else 0. Digits normalize to 48..57 and letters to
+// 65..90, so position checks reduce to a single comparison against the
+// normalized value instead of upper-casing plus separate letter/digit
+// range tests for every byte.
+const NORM = new Uint8Array(256);
+for (let c = 48; c <= 57; c++) NORM[c] = c;
+for (let c = 65; c <= 90; c++) NORM[c] = c;
+for (let c = 97; c <= 122; c++) NORM[c] = c - 32;
+
 let i = 0;
 while (i < n) {
   let len = 0; // stripped length so far (capped storage at 34)
@@ -27,11 +37,10 @@ while (i < n) {
     const c = buf[i++];
     if (c === 10) break; // LF ends the line
     if (c === 32) continue; // spaces are stripped
-    let u = c;
-    if (c >= 97 && c <= 122) u = c - 32; // upper-case a-z
-    const isLetter = u >= 65 && u <= 90;
-    const isDigit = u >= 48 && u <= 57;
-    if (len < 2 ? !isLetter : len < 4 ? !isDigit : !isLetter && !isDigit) {
+    const u = NORM[c];
+    // Positions 0-1 must be letters (u >= 65), 2-3 digits (u <= 57, and
+    // nonzero), the rest alphanumeric (u nonzero).
+    if (u === 0 || (len < 2 ? u < 65 : len < 4 && u > 57)) {
       bad = true;
       // CC is already decided (XX if the failure is within the first two
       // characters); skip the rest of the line natively.
